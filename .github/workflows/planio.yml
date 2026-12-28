@@ -87,17 +87,17 @@ jobs:
 
     steps:
     - name: Check out client
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
 
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
       if: matrix.name == 'windows-cl-x86_64'
       with:
         python-version: '3.12'
 
     - name: Restore cache
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/cache
         key: ${{ runner.os }}-${{ matrix.target }}
@@ -120,8 +120,20 @@ jobs:
         Add-Content $env:GITHUB_ENV "MAC_CERTIFICATE_APPLICATION=$p12"
         Add-Content $env:GITHUB_ENV "MAC_APPLE_ID=$env:MAC_APPLE_ID"
 
+    # A fixed commit, not whatever master holds on the day of the build.
+    # To move to a newer CraftMaster, change CRAFTMASTER_COMMIT.
     - name: Clone CraftMaster
-      run: git clone --depth=1 https://invent.kde.org/kde/craftmaster.git "$env:HOME/craft/CraftMaster/CraftMaster"
+      env:
+        CRAFTMASTER_COMMIT: 8a19d8fcab223b8b27126d98a46ed824b5948665
+      run: |
+        $dir = "$env:HOME/craft/CraftMaster/CraftMaster"
+        # fetch this one commit only, not the history of the repository
+        git init --quiet $dir
+        if ($LASTEXITCODE -ne 0) { throw "could not create $dir" }
+        git -C $dir fetch --depth=1 https://invent.kde.org/kde/craftmaster.git $env:CRAFTMASTER_COMMIT
+        if ($LASTEXITCODE -ne 0) { throw "could not fetch CraftMaster at $env:CRAFTMASTER_COMMIT" }
+        git -C $dir checkout --quiet --detach FETCH_HEAD
+        if ($LASTEXITCODE -ne 0) { throw "could not check out CraftMaster at $env:CRAFTMASTER_COMMIT" }
 
     - name: Craft setup
       run: |
@@ -182,8 +194,11 @@ jobs:
       if: env.SIGN_WINDOWS == 'true'
       run: |
         $tools = "${env:RUNNER_TEMP}/artifact-signing"
-        nuget install Microsoft.Windows.SDK.BuildTools -ExcludeVersion -OutputDirectory $tools
-        nuget install Microsoft.ArtifactSigning.Client -ExcludeVersion -OutputDirectory $tools
+        # fixed versions: these two packages sign the release
+        nuget install Microsoft.Windows.SDK.BuildTools -Version 10.0.28000.3231 -ExcludeVersion -OutputDirectory $tools
+        if ($LASTEXITCODE -ne 0) { throw "could not install Microsoft.Windows.SDK.BuildTools" }
+        nuget install Microsoft.ArtifactSigning.Client -Version 1.0.151 -ExcludeVersion -OutputDirectory $tools
+        if ($LASTEXITCODE -ne 0) { throw "could not install Microsoft.ArtifactSigning.Client" }
         $signtool = Get-ChildItem "$tools/Microsoft.Windows.SDK.BuildTools/bin/*/x64/signtool.exe" |
             Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
         $dlib = Get-ChildItem "$tools/Microsoft.ArtifactSigning.Client/bin/x64/Azure.CodeSigning.Dlib.dll"
@@ -229,7 +244,7 @@ jobs:
     # the Azure CLI token is short-lived, so log in right before packaging
     - name: Azure login for Artifact Signing
       if: env.SIGN_WINDOWS == 'true'
-      uses: azure/login@v3
+      uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
       with:
         client-id: ${{ secrets.AZURE_CLIENT_ID }}
         tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -278,7 +293,7 @@ jobs:
         }
 
     - name: Upload artifacts
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: planiostorage-${{ matrix.name }}
         path: ${{ github.workspace }}/binaries/*
@@ -287,7 +302,7 @@ jobs:
     # so the console log often lacks the real error; the log files have it
     - name: Upload craft logs
       if: failure()
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: craft-logs-${{ matrix.name }}
         path: ~/craft/CraftMaster/logs/

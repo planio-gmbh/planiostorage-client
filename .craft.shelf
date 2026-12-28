@@ -17,6 +17,10 @@ revision = d28bcaf
 version = master
 revision = 949d36244
 
+[craft/craftmaster]
+version = master
+revision = 8a19d8f
+
 [dev-utils/7zip-base]
 version = 25.01
 
