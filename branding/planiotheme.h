@@ -47,7 +47,7 @@ public:
 
     QColor wizardHeaderBackgroundColor() const override
     {
-        return QColor(0x04, 0x42, 0x59);
+        return QColor(0x00, 0x42, 0x59);
     }
 
     QColor wizardHeaderTitleColor() const override
