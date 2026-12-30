@@ -117,6 +117,8 @@ FunctionEnd
 @{installerIcon}
 ;!define MUI_ICON
 
+!include "planio-images.nsh"
+
 !insertmacro MUI_PAGE_WELCOME
 
 ;!insertmacro MUI_PAGE_LICENSE
