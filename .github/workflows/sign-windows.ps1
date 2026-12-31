@@ -1,11 +1,11 @@
 # Signs Windows binaries with Azure Artifact Signing.
 #
 # Craft runs this as its CodeSigning/WindowsCustomSignCommand for every
-# binary that goes into the package, the bundled 7-Zip helper and the final
-# installer. Craft passes one argument: a file with one path per line.
+# binary that goes into the package. The workflow runs it for the finished
+# .msi. It takes one argument: a file with one path per line.
 #
-# Tool locations come from the environment, set up by the workflow before
-# packaging:
+# Tool locations come from the environment, set up by
+# setup-artifact-signing.ps1:
 #   WINDOWS_SIGNTOOL      signtool.exe from the Windows SDK build tools
 #   WINDOWS_SIGN_DLIB     Azure.CodeSigning.Dlib.dll (Artifact Signing client)
 #   WINDOWS_SIGN_METADATA metadata.json naming account, profile and endpoint
@@ -44,6 +44,8 @@ if ($files.Count -eq 0) {
 
 $signArgs = @(
     "sign", "/v",
+    # Windows shows this name when an .msi asks for administrator rights
+    "/d", "Planio Storage",
     "/fd", "SHA256",
     "/tr", "http://timestamp.acs.microsoft.com",
     "/td", "SHA256",

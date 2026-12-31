@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Windows Installer package of the Planio Storage desktop client.
+
+  It installs, replaces and removes itself, and it replaces an installation
+  made by the NSIS installer of 2.x.
+
+  It does not register the Explorer extensions (OCOverlays.dll,
+  OCContextMenu.dll). Their class ids are those of ownCloud, so removing our
+  package would also unregister the extensions of an ownCloud client.
+
+  Variables: Version (a.b.c), ClientDir (the files to install), BrandingDir.
+  Extensions: WixToolset.Util.wixext, WixToolset.UI.wixext.
+
+  Properties for administrators:
+    DESKTOPSHORTCUT=0   do not create the shortcut on the desktop
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Never change the UpgradeCode: Windows finds earlier versions by it. -->
+  <Package Name="Planio Storage"
+           Manufacturer="Planio GmbH"
+           Version="$(Version)"
+           UpgradeCode="d3119dd7-d194-4cf7-8987-cec987225309"
+           Language="1033"
+           Scope="perMachine">
+
+    <!-- Windows compares a.b.c only. A second build of the same version, such as
+         v6.0.4-planio.2, must replace the first one and not sit next to it. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Planio Storage is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Windows decides which files to copy before the NSIS uninstaller runs.
+         Without "a" it would skip files which that uninstaller then deletes. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+
+    <Icon Id="PlanioStorage.ico" SourceFile="$(BrandingDir)\installer.ico" />
+    <Property Id="ARPPRODUCTICON" Value="PlanioStorage.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://plan.io" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Planio Storage" />
+    </StandardDirectory>
+
+    <Feature Id="Client" Title="Planio Storage" Level="1">
+      <Files Directory="INSTALLFOLDER" Include="$(ClientDir)\**">
+        <Exclude Files="$(ClientDir)\bin\PlanioStorage.exe" />
+      </Files>
+
+      <Component Directory="INSTALLFOLDER" Subdirectory="bin">
+        <File Id="PlanioStorageExe" Source="$(ClientDir)\bin\PlanioStorage.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuShortcut"
+                    Name="Planio Storage"
+                    Description="Planio Storage desktop sync client"
+                    Directory="ProgramMenuFolder"
+                    WorkingDirectory="INSTALLFOLDER"
+                    Icon="PlanioStorage.ico"
+                    Advertise="yes" />
+        </File>
+        <!-- the NSIS uninstaller cannot delete itself -->
+        <RemoveFile Id="RemoveLegacyUninstaller" Property="LegacyLeftover" Name="Uninstall.exe" On="install" />
+        <RemoveFolder Id="RemoveLegacyDir" Property="LegacyLeftover" On="install" />
+      </Component>
+
+      <ComponentRef Id="DesktopShortcut" />
+      <ComponentRef Id="LegacyRegistry" />
+    </Feature>
+
+    <!--
+      Shortcut on the desktop. A new installation creates it. An upgrade
+      creates it only if there was one, so that it does not come back after
+      somebody has deleted it.
+    -->
+    <Property Id="DESKTOPSHORTCUT" Value="1" Secure="yes" />
+    <Property Id="DESKTOPSHORTCUTFOUND" Secure="yes">
+      <DirectorySearch Id="PublicDesktop" Path="[%PUBLIC]\Desktop" Depth="0">
+        <FileSearch Id="PublicDesktopShortcut" Name="Planio Storage.lnk" />
+      </DirectorySearch>
+    </Property>
+    <Component Id="DesktopShortcut"
+               Directory="INSTALLFOLDER"
+               Guid="fb5963a2-1568-45f5-962d-7b35a9d97864"
+               Condition="DESKTOPSHORTCUT &lt;&gt; &quot;0&quot; AND (DESKTOPSHORTCUTFOUND OR LEGACYDESKTOP = &quot;#1&quot; OR NOT (WIX_UPGRADE_DETECTED OR LegacyDir))">
+      <RegistryValue Root="HKLM" Key="Software\Planio GmbH\Planio Storage" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      <Shortcut Id="DesktopShortcut"
+                Name="Planio Storage"
+                Description="Planio Storage desktop sync client"
+                Directory="DesktopFolder"
+                Target="[#PlanioStorageExe]"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="PlanioStorage.ico" />
+    </Component>
+
+    <!--
+      An installation made by an NSIS installer. Its keys are in the 32-bit
+      view of HKLM.
+
+      Only our own product is touched: the key carries its name, the publisher
+      must match, and the only process names stopped are its own. ownCloud,
+      Nextcloud and other branded clients have other names.
+
+      The uninstaller runs with administrator rights. The path in the registry
+      is therefore only compared, never used: LegacyDir is one of two fixed
+      folders below Program Files. The properties in capitals can come from
+      the command line. They decide whether the uninstaller runs, not which
+      program runs.
+    -->
+    <Property Id="LEGACYUNINSTALL" Secure="yes">
+      <RegistrySearch Id="LegacyUninstallString" Root="HKLM" Bitness="always32" Type="raw"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Planio Storage" Name="UninstallString" />
+    </Property>
+    <Property Id="LEGACYPUBLISHER" Secure="yes">
+      <RegistrySearch Id="LegacyPublisher" Root="HKLM" Bitness="always32" Type="raw"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Planio Storage" Name="Publisher" />
+    </Property>
+    <Property Id="LEGACYDESKTOP" Secure="yes">
+      <RegistrySearch Id="LegacyDesktop" Root="HKLM" Bitness="always32" Type="raw"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Planio Storage" Name="MementoSection_SEC_DESKTOP" />
+    </Property>
+    <Property Id="LEGACYEXE" Secure="yes">
+      <DirectorySearch Id="LegacyFolder64" Path="[ProgramFiles64Folder]Planio Storage" Depth="0">
+        <FileSearch Id="LegacyExe64" Name="Uninstall.exe" />
+      </DirectorySearch>
+      <DirectorySearch Id="LegacyFolder32" Path="[ProgramFilesFolder]Planio Storage" Depth="0">
+        <FileSearch Id="LegacyExe32" Name="Uninstall.exe" />
+      </DirectorySearch>
+    </Property>
+
+    <SetProperty Action="SetLegacyExe64" Id="LegacyExe64" Value="[ProgramFiles64Folder]Planio Storage\Uninstall.exe"
+                 After="AppSearch" Sequence="both" />
+    <SetProperty Action="SetLegacyExe32" Id="LegacyExe32" Value="[ProgramFilesFolder]Planio Storage\Uninstall.exe"
+                 After="SetLegacyExe64" Sequence="both" />
+    <SetProperty Action="SetLegacyDir64" Id="LegacyDir" Value="[ProgramFiles64Folder]Planio Storage"
+                 After="SetLegacyExe32" Sequence="both"
+                 Condition="NOT Installed AND LEGACYPUBLISHER = &quot;Planio GmbH&quot; AND LEGACYUNINSTALL ~&gt;&lt; LegacyExe64" />
+    <SetProperty Action="SetLegacyDir32" Id="LegacyDir" Value="[ProgramFilesFolder]Planio Storage"
+                 After="SetLegacyDir64" Sequence="both"
+                 Condition="NOT Installed AND LEGACYPUBLISHER = &quot;Planio GmbH&quot; AND LEGACYUNINSTALL ~&gt;&lt; LegacyExe32" />
+
+    <!-- Windows Installer appends a backslash to a property which it uses as a
+         folder. LegacyDir must stay without one, so the table of files to
+         remove gets a copy. -->
+    <SetProperty Action="SetLegacyLeftover" Id="LegacyLeftover" Value="[LegacyDir]"
+                 After="SetLegacyDir32" Sequence="both" Condition="LegacyDir" />
+
+    <Launch Condition="Installed OR NOT LEGACYUNINSTALL OR LegacyDir"
+            Message="An older version of Planio Storage is installed, but not in its usual folder. Uninstall the older version and start setup again." />
+
+    <!-- Somebody deleted the files and left the registry behind. -->
+    <Component Id="LegacyRegistry"
+               Directory="INSTALLFOLDER"
+               Guid="d5a7f0f6-1507-4a49-8a50-fde3495a0b79"
+               Bitness="always32"
+               KeyPath="yes"
+               Condition="LegacyDir AND NOT LEGACYEXE">
+      <RemoveRegistryKey Root="HKLM" Action="removeOnInstall"
+                         Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Planio Storage" />
+      <RemoveRegistryKey Root="HKLM" Action="removeOnInstall"
+                         Key="Software\Planio GmbH\Planio Storage" />
+    </Component>
+
+    <!--
+      Stop the client. First with the rights of the user, before Windows looks
+      for files in use. Then with administrator rights, which also reaches the
+      clients of other users. The pause gives Windows time to release the files.
+    -->
+    <SetProperty Action="SetStopClient" Id="WixQuietExecCmdLine"
+                 Value="&quot;[System64Folder]taskkill.exe&quot; /F /IM PlanioStorage.exe /IM PlanioStoragecmd.exe"
+                 Before="StopClient" Sequence="execute" />
+    <CustomAction Id="StopClient" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="immediate" Return="ignore" />
+
+    <SetProperty Action="SetStopAllClients" Id="StopAllClients"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /c [System64Folder]taskkill.exe /F /IM PlanioStorage.exe /IM PlanioStoragecmd.exe &amp; [System64Folder]ping.exe -n 3 127.0.0.1"
+                 Before="StopAllClients" Sequence="execute" />
+    <CustomAction Id="StopAllClients" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <!-- _?= keeps the uninstaller from copying itself to a temporary folder,
+         so that Windows waits for the real work. It takes no quotes.
+
+         Its exit code says nothing: the UAC plugin of the 2.x uninstaller sets
+         1223 (cancelled) whenever the uninstaller already has administrator
+         rights, also after a complete removal. CheckLegacyVersion looks at the
+         result instead. The uninstaller deletes its registry key last. -->
+    <SetProperty Action="SetRemoveLegacyVersion" Id="RemoveLegacyVersion"
+                 Value="&quot;[LegacyDir]\Uninstall.exe&quot; /S _?=[LegacyDir]"
+                 Before="RemoveLegacyVersion" Sequence="execute" />
+    <CustomAction Id="RemoveLegacyVersion" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <!-- Fails if the old client or its registry key is still there. -->
+    <SetProperty Action="SetCheckLegacyVersion" Id="CheckLegacyVersion"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /c &quot;(if not exist &quot;[LegacyDir]\PlanioStorage.exe&quot; [System64Folder]reg.exe query &quot;HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Planio Storage&quot; /reg:32 || exit 0) &amp; exit 1&quot;"
+                 Before="CheckLegacyVersion" Sequence="execute" />
+    <CustomAction Id="CheckLegacyVersion" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- Explorer starts the client, so it runs as the user at the screen and
+         without administrator rights. -->
+    <Property Id="WixUnelevatedShellExecTarget" Value="[#PlanioStorageExe]" />
+    <CustomAction Id="StartClient" BinaryRef="Wix4UtilCA_X64" DllEntry="WixUnelevatedShellExec"
+                  Execute="immediate" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="StopClient" Before="InstallValidate" />
+      <Custom Action="StopAllClients" After="InstallInitialize" />
+      <Custom Action="RemoveLegacyVersion" After="StopAllClients" Condition="LegacyDir AND LEGACYEXE" />
+      <Custom Action="CheckLegacyVersion" After="RemoveLegacyVersion" Condition="LegacyDir AND LEGACYEXE" />
+      <!-- The updater of the 2.x client runs this package with a progress bar
+           only (UILevel 3) and then starts the client at its old path, where
+           it no longer is. -->
+      <Custom Action="StartClient" After="InstallFinalize" Condition="LegacyDir AND UILevel = 3" />
+    </InstallExecuteSequence>
+
+    <!--
+      Dialogs: the set WixUI_InstallDir of WiX without the pages for the
+      license and the folder.
+    -->
+    <WixVariable Id="WixUIDialogBmp" Value="$(BrandingDir)\msi_dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(BrandingDir)\msi_banner.bmp" />
+    <Property Id="STARTCLIENT" Value="1" />
+
+    <UI Id="PlanioUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed" />
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+
+      <!-- The last page. It replaces ExitDialog of WiX, which puts the check
+           box on the white picture. Windows Installer always draws a check box
+           with a gray background, so it belongs in the gray bar. -->
+      <Dialog Id="FinishDlg" Width="370" Height="270" Title="!(loc.ExitDialog_Title)">
+        <Control Id="Finish" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUIFinish)">
+          <Publish Event="DoAction" Value="StartClient" Order="1" Condition="STARTCLIENT = 1 AND NOT Installed" />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Disabled="yes" Text="!(loc.WixUICancel)" />
+        <Control Id="Picture" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="!(loc.ExitDialogBitmap)" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Title" Type="Text" X="135" Y="20" Width="220" Height="50" Transparent="yes" NoPrefix="yes" Text="!(loc.ExitDialogTitle)" />
+        <Control Id="Description" Type="Text" X="135" Y="70" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Text="!(loc.ExitDialogDescription)" />
+        <Control Id="StartClientCheckBox" Type="CheckBox" X="15" Y="243" Width="200" Height="17" Hidden="yes"
+                 Property="STARTCLIENT" CheckBoxValue="1" Text="Start Planio Storage" ShowCondition="NOT Installed" />
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="FinishDlg" OnExit="success" />
+      </InstallUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Package>
+</Wix>

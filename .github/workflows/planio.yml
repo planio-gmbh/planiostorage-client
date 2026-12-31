@@ -10,6 +10,11 @@ name: Planio Storage client
 # version>-planio.<N>, e.g. v6.0.3-planio.1. Tag runs use the "release"
 # environment, which holds the Azure OIDC secrets and is what the federated
 # credential in Azure trusts.
+#
+# The Windows package is an .msi. Three jobs make it: "build" compiles the
+# client and signs its binaries, "msi" packs them with WiX and tests the
+# package, "sign-msi" signs the package. Only the first and the last one get
+# the signing keys, and neither of them runs WiX.
 
 on:
   push:
@@ -213,7 +218,10 @@ jobs:
       with:
         python-version: '3.12'
 
+    # Not for the signed Windows build: the job "wix" of the same run can write
+    # to this cache, and it runs code of many NuGet packages.
     - name: Restore cache
+      if: matrix.name != 'windows-cl-x86_64' || !startsWith(github.ref, 'refs/tags/')
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/cache
@@ -275,9 +283,7 @@ jobs:
       run: |
         New-Item -ItemType Directory "${env:GITHUB_WORKSPACE}/binaries/"
         & "${env:GITHUB_WORKSPACE}/.github/workflows/.craft.ps1" -c --set srcDir="${env:GITHUB_WORKSPACE}" owncloud/owncloud-client
-        if ($IsWindows) {
-            & "${env:GITHUB_WORKSPACE}/.github/workflows/.craft.ps1" -c dev-utils/nsis
-        } elseif($IsLinux) {
+        if ($IsLinux) {
             & "${env:GITHUB_WORKSPACE}/.github/workflows/.craft.ps1" -c dev-utils/linuxdeploy
         }
 
@@ -305,38 +311,11 @@ jobs:
     # Signing is switched on only now, in the generated craft settings: with
     # CodeSigning enabled from the start, craft would also sign every binary
     # of every dependency it restores from its cache. The custom sign command
-    # replaces craft's built-in signtool call for the packaged binaries, the
-    # 7-Zip helper and the installer.
+    # replaces craft's built-in signtool call for the packaged binaries.
     - name: Set up Windows code signing
       if: env.SIGN_WINDOWS == 'true'
       run: |
-        $tools = "${env:RUNNER_TEMP}/artifact-signing"
-        # fixed versions: these two packages sign the release
-        nuget install Microsoft.Windows.SDK.BuildTools -Version 10.0.28000.3231 -ExcludeVersion -OutputDirectory $tools
-        if ($LASTEXITCODE -ne 0) { throw "could not install Microsoft.Windows.SDK.BuildTools" }
-        nuget install Microsoft.ArtifactSigning.Client -Version 1.0.151 -ExcludeVersion -OutputDirectory $tools
-        if ($LASTEXITCODE -ne 0) { throw "could not install Microsoft.ArtifactSigning.Client" }
-        $signtool = Get-ChildItem "$tools/Microsoft.Windows.SDK.BuildTools/bin/*/x64/signtool.exe" |
-            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
-        $dlib = Get-ChildItem "$tools/Microsoft.ArtifactSigning.Client/bin/x64/Azure.CodeSigning.Dlib.dll"
-        if (-not $signtool -or -not $dlib) { throw "signtool or the Artifact Signing dlib was not found under $tools" }
-        $metadata = "$tools/metadata.json"
-        @{
-            Endpoint = $env:AZURE_SIGNING_ENDPOINT
-            CodeSigningAccountName = $env:AZURE_SIGNING_ACCOUNT
-            CertificateProfileName = $env:AZURE_SIGNING_CERTIFICATE_PROFILE
-            CorrelationId = "$env:GITHUB_REPOSITORY/$env:GITHUB_RUN_ID"
-            # azure/login below provides the Azure CLI credential; skip the rest
-            ExcludeCredentials = @(
-                "EnvironmentCredential", "ManagedIdentityCredential", "WorkloadIdentityCredential",
-                "SharedTokenCacheCredential", "VisualStudioCredential", "VisualStudioCodeCredential",
-                "AzurePowerShellCredential", "AzureDeveloperCliCredential", "InteractiveBrowserCredential"
-            )
-        } | ConvertTo-Json | Set-Content $metadata
-        Add-Content $env:GITHUB_ENV "WINDOWS_SIGNTOOL=$($signtool.FullName)"
-        Add-Content $env:GITHUB_ENV "WINDOWS_SIGN_DLIB=$($dlib.FullName)"
-        Add-Content $env:GITHUB_ENV "WINDOWS_SIGN_METADATA=$metadata"
-        Add-Content $env:GITHUB_ENV "WINDOWS_SIGN_LOG=$tools/signed-files.log"
+        & "${env:GITHUB_WORKSPACE}/.github/workflows/setup-artifact-signing.ps1"
 
         $settings = "$env:HOME/craft/CraftMaster/$env:CRAFT_TARGET/etc/CraftSettings.ini"
         $script = "${env:GITHUB_WORKSPACE}/.github/workflows/sign-windows.ps1".Replace('\', '/')
@@ -393,20 +372,25 @@ jobs:
         xcrun stapler validate $dmg.FullName
         if ($LASTEXITCODE -ne 0) { throw "notarization ticket is not stapled" }
 
-    - name: Verify Windows package signatures
+    # The archive goes into the Windows Installer package, see the job "msi".
+    - name: Verify the signatures of the Windows binaries
       if: env.SIGN_WINDOWS == 'true'
       run: |
         $signed = @(Get-Content $env:WINDOWS_SIGN_LOG)
         Write-Host "craft signed $($signed.Count) files"
-        # the installer alone means the packaged binaries were skipped
-        if ($signed.Count -lt 2) { throw "expected the packaged binaries and the installer to be signed" }
-        $installers = @(Get-ChildItem "${env:GITHUB_WORKSPACE}/binaries/*.exe")
-        if (-not $installers) { throw "no installer found in binaries/" }
-        foreach ($installer in $installers) {
-            $info = & $env:WINDOWS_SIGNTOOL verify /pa /v $installer.FullName 2>&1 | Out-String
+        $archive = @(Get-ChildItem "${env:GITHUB_WORKSPACE}/binaries" -Filter 'PlanioStorage-*.7z')
+        if ($archive.Count -ne 1) { throw "expected one archive in binaries/, found $($archive.Count)" }
+        $dir = "${env:RUNNER_TEMP}/signed-client"
+        7z x -y "-o$dir" $archive[0].FullName | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "could not unpack $($archive[0].Name)" }
+        # files which are part of the client itself, not of a library
+        $own = @(Get-ChildItem $dir -Recurse -File -Include 'PlanioStorage*.exe', 'PlanioStorage*.dll')
+        if ($own.Name -notcontains 'PlanioStorage.exe') { throw "PlanioStorage.exe is missing in $($archive[0].Name)" }
+        foreach ($file in $own) {
+            $info = & $env:WINDOWS_SIGNTOOL verify /pa /v $file.FullName 2>&1 | Out-String
             Write-Host $info
-            if ($LASTEXITCODE -ne 0) { throw "$($installer.Name) has no valid signature" }
-            if ($info -notmatch "Issued to: Planio GmbH") { throw "$($installer.Name) is not signed with the Planio certificate" }
+            if ($LASTEXITCODE -ne 0) { throw "$($file.Name) has no valid signature" }
+            if ($info -notmatch "Issued to: Planio GmbH") { throw "$($file.Name) is not signed with the Planio certificate" }
         }
 
     - name: Upload artifacts
@@ -423,3 +407,143 @@ jobs:
       with:
         name: craft-logs-${{ matrix.name }}
         path: ~/craft/CraftMaster/logs/
+
+  msi:
+    name: Build and test the Windows package
+    needs: [wix, build]
+    # "build" also fails if only macOS or Linux fails. Without the client for
+    # Windows the download below fails.
+    if: ${{ !cancelled() && needs.wix.result == 'success' }}
+    runs-on: windows-2022
+    timeout-minutes: 30
+    # This job runs WiX. Keep it apart from the signing keys, like "wix".
+    permissions:
+      contents: read
+      # download the artifacts of this run
+      actions: read
+    steps:
+    - name: Check out client
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Download the WiX tool and the client
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh run download $env:GITHUB_RUN_ID --name wix-self-compiled --dir wix-out
+        if ($LASTEXITCODE -ne 0) { throw "could not download the WiX tool" }
+        gh run download $env:GITHUB_RUN_ID --name planiostorage-windows-cl-x86_64 --dir client-archive
+        if ($LASTEXITCODE -ne 0) { throw "could not download the client, did the Windows build fail?" }
+
+    - name: Unpack the client
+      run: |
+        $archive = @(Get-ChildItem client-archive -Recurse -Filter 'PlanioStorage-*.7z')
+        if ($archive.Count -ne 1) { throw "expected one archive, found $($archive.Count)" }
+        if ($archive[0].BaseName -notmatch '^PlanioStorage-(\d+\.\d+\.\d+)') { throw "no version a.b.c in $($archive[0].Name)" }
+        Add-Content $env:GITHUB_ENV "CLIENT_VERSION=$($Matches[1])"
+        Add-Content $env:GITHUB_ENV "PACKAGE_NAME=$($archive[0].BaseName)"
+        7z x -y -oclient $archive[0].FullName | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "could not unpack $($archive[0].Name)" }
+        if (-not (Test-Path client/bin/PlanioStorage.exe)) { throw "bin/PlanioStorage.exe is missing" }
+        Write-Host "$((Get-ChildItem client -Recurse -File).Count) files"
+
+    # Two more packages for the tests: the same version built again, and a
+    # higher version.
+    - name: Build the package
+      run: |
+        New-Item -ItemType Directory -Force out, test | Out-Null
+        function Build-Msi($version, $file) {
+            & wix-out/wix/wix.exe build admin/win/msi/planio-storage.wxs -arch x64 -culture en-US `
+                -ext "$env:GITHUB_WORKSPACE\wix-out\WixToolset.Util.wixext.dll" `
+                -ext "$env:GITHUB_WORKSPACE\wix-out\WixToolset.UI.wixext.dll" `
+                -d "Version=$version" `
+                -d "ClientDir=$env:GITHUB_WORKSPACE\client" `
+                -d "BrandingDir=$env:GITHUB_WORKSPACE\branding\win" `
+                -o $file
+            if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
+        }
+        Build-Msi $env:CLIENT_VERSION "out/$env:PACKAGE_NAME.msi"
+        Build-Msi $env:CLIENT_VERSION test/rebuilt.msi
+        Build-Msi "$(([version]$env:CLIENT_VERSION).Major).99.0" test/newer.msi
+        Get-ChildItem out, test | Format-Table Length, Name | Out-String | Write-Host
+
+    - name: Download the 2.6.3 installer
+      run: |
+        Invoke-WebRequest https://support.plan.io/attachments/download/1124490/PlanioStorage-2.6.3.exe -OutFile test/legacy.exe
+        $signature = Get-AuthenticodeSignature test/legacy.exe
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Planio GmbH') {
+            throw "the 2.6.3 installer has no valid signature of Planio GmbH"
+        }
+
+    - name: Test installation, update and upgrade
+      run: ./admin/win/msi/test-package.ps1
+
+    # "unsigned" is about the package. On release tags the binaries in it are
+    # signed, and "sign-msi" uploads the signed package.
+    - name: Upload the package
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: windows-msi-unsigned
+        path: out/
+
+  sign-msi:
+    name: Sign the Windows package
+    needs: msi
+    if: ${{ !cancelled() && needs.msi.result == 'success' && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: windows-2022
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      # download the artifacts of this run
+      actions: read
+      # mint the OIDC token for azure/login
+      id-token: write
+    steps:
+    - name: Check out client
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Download the package
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh run download $env:GITHUB_RUN_ID --name windows-msi-unsigned --dir unsigned
+        if ($LASTEXITCODE -ne 0) { throw "could not download the package" }
+        $msi = @(Get-ChildItem unsigned -Recurse -Filter 'PlanioStorage-*.msi')
+        if ($msi.Count -ne 1) { throw "expected one package, found $($msi.Count)" }
+        New-Item -ItemType Directory out | Out-Null
+        Copy-Item $msi[0].FullName out/
+
+    - name: Set up Windows code signing
+      run: ./.github/workflows/setup-artifact-signing.ps1
+
+    - name: Azure login for Artifact Signing
+      uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+      with:
+        client-id: ${{ secrets.AZURE_CLIENT_ID }}
+        tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+        subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+    - name: Sign the package
+      run: |
+        (Get-Item out/*.msi).FullName | Set-Content "${env:RUNNER_TEMP}/files.txt"
+        ./.github/workflows/sign-windows.ps1 "${env:RUNNER_TEMP}/files.txt"
+        if ($LASTEXITCODE -ne 0) { throw "signing failed" }
+
+    - name: Verify the signature
+      run: |
+        $msi = Get-Item out/*.msi
+        $info = & $env:WINDOWS_SIGNTOOL verify /pa /v $msi.FullName 2>&1 | Out-String
+        Write-Host $info
+        if ($LASTEXITCODE -ne 0) { throw "$($msi.Name) has no valid signature" }
+        if ($info -notmatch "Issued to: Planio GmbH") { throw "$($msi.Name) is not signed with the Planio certificate" }
+
+    - name: Upload the signed package
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: planiostorage-windows-msi
+        path: out/*.msi

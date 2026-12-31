@@ -74,6 +74,8 @@ Describe "sign-windows.ps1" {
         $calls.Count | Should -Be 1
         $args = $calls[0]
         $args[0] | Should -Be "sign"
+        $args | Should -Contain "/d"
+        $args | Should -Contain "Planio Storage"
         $args | Should -Contain "/fd"
         $args | Should -Contain "SHA256"
         $args | Should -Contain "/tr"
