@@ -2,7 +2,7 @@ diff --git a/owncloud/owncloud-client/owncloud-client.py b/owncloud/owncloud-cli
 index 9d04307..805e19b 100755
 --- a/owncloud/owncloud-client/owncloud-client.py
 +++ b/owncloud/owncloud-client/owncloud-client.py
-@@ -255,25 +255,40 @@ class Package(CMakePackageBase):
+@@ -255,25 +255,34 @@ class Package(CMakePackageBase):
          self.defines["appname"] = self.applicationExecutable
          self.defines["appimage_native_package_name"] = f'{self.applicationShortname.lower().replace("_", "-")}-client'
          self.defines["apppath"] = "Applications/KDE/" + self.applicationExecutable + ".app"
@@ -12,12 +12,6 @@ index 9d04307..805e19b 100755
 +        # Add/Remove entry) after the application, not upstream's display name
 +        self.defines["productname"] = self.applicationShortname
 +        self.defines["display_name"] = self.applicationShortname
-+        # show the GPL in the Windows installer's license page
-+        self.defines["license"] = str(self.sourceDir() / "COPYING")
-+        # our own installer script instead of Craft's template: it installs
-+        # for all users and removes an installation of the 2.x installer
-+        if isinstance(self, NullsoftInstallerPackager):
-+            self.scriptname = str(self.sourceDir() / "admin/win/nsis/installer.nsi")
  
          exePath = f"{self.defines['appname']}{CraftCore.compiler.executableSuffix}"
          if isinstance(self, NullsoftInstallerPackager):
