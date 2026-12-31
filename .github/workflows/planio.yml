@@ -43,6 +43,123 @@ env:
   AZURE_SIGNING_CERTIFICATE_PROFILE: storageclient-release
 
 jobs:
+  # WiX packs the Windows Installer package. It is compiled from its source code:
+  # the binary releases of WiX 7 ask for the acceptance of an EULA, the source
+  # code is under the Microsoft Reciprocal License. No package named wix* may
+  # come from nuget.org, the job checks that.
+  wix:
+    name: Build WiX
+    runs-on: windows-2022
+    timeout-minutes: 120
+    # This job runs code of many NuGet packages. Keep it apart from the signing
+    # keys: no "release" environment, no secrets, no id-token.
+    permissions:
+      contents: read
+    env:
+      WIX_TAG: v7.0.1
+      WIX_COMMIT: 642f1a0f7c857ffa4fc9fa3f9d1433aab895dd29
+    steps:
+    - name: Check out client
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Restore the WiX build
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: wix-out
+        key: wix-${{ env.WIX_COMMIT }}-${{ hashFiles('admin/win/msi/wix-self-compiled.patch') }}-util-ui
+
+    # the version of the build comes from the tags, so clone with history
+    - name: Fetch the WiX source code
+      if: steps.cache.outputs.cache-hit != 'true'
+      run: |
+        git clone --quiet --branch $env:WIX_TAG https://github.com/wixtoolset/wix.git wix
+        if ($LASTEXITCODE -ne 0) { throw "could not clone WiX" }
+        $head = git -C wix rev-parse HEAD
+        if ($head -ne $env:WIX_COMMIT) { throw "$env:WIX_TAG is $head, expected $env:WIX_COMMIT" }
+        git -C wix apply --ignore-whitespace "$env:GITHUB_WORKSPACE/admin/win/msi/wix-self-compiled.patch"
+        if ($LASTEXITCODE -ne 0) { throw "the patch does not apply" }
+
+    # src/build_all.cmd without the parts we do not need: most extensions, the
+    # setup of WiX itself and the integration tests
+    - name: Build WiX
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: cmd
+      working-directory: wix\src
+      run: |
+        for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -version [17^,18^) -property installationPath`) do call "%%i\Common7\Tools\vsdevcmd.bat" -no_logo
+        call build_init.cmd || exit /b 1
+        call dtf\dtf.cmd Release || exit /b 1
+        call internal\internal.cmd Release || exit /b 1
+        call libs\libs.cmd Release || exit /b 1
+        call api\api.cmd Release || exit /b 1
+        call burn\burn.cmd Release || exit /b 1
+        call wix\wix.cmd Release || exit /b 1
+        for %%e in (Util UI) do (
+            msbuild ext\%%e\%%e_t.proj -t:Restore -p:Configuration=Release -nologo -warnaserror || exit /b 1
+            msbuild ext\%%e\%%e_t.proj -t:Build -p:Configuration=Release -nologo -warnaserror -bl:..\build\logs\ext_%%e.binlog || exit /b 1
+        )
+
+    - name: List the packages of the WiX build
+      if: always() && steps.cache.outputs.cache-hit != 'true'
+      run: |
+        New-Item -ItemType Directory -Force wix-packages | Out-Null
+        $list = foreach ($meta in Get-ChildItem "$env:USERPROFILE/.nuget/packages/*/*/.nupkg.metadata" -Force) {
+            $data = Get-Content $meta -Raw | ConvertFrom-Json
+            [pscustomobject]@{
+                Name    = $meta.Directory.Parent.Name
+                Version = $meta.Directory.Name
+                Source  = $data.source
+                Sha512  = $data.contentHash
+            }
+        }
+        $list | Export-Csv wix-packages/packages.csv
+        # packages.config projects restore into this folder
+        Get-ChildItem wix -Recurse -Filter *.nupkg -ErrorAction SilentlyContinue |
+            Where-Object FullName -NotLike '*\build\artifacts\*' |
+            Get-FileHash -Algorithm SHA512 | Export-Csv wix-packages/packages-config.csv
+        $list | Format-Table Name, Version, Source -AutoSize | Out-String -Width 200 | Write-Host
+        $foreign = @($list | Where-Object { $_.Name -like 'wix*' -and $_.Source -match 'nuget\.org' })
+        if ($foreign) { throw "WiX packages from nuget.org: $($foreign.Name -join ', ')" }
+
+    - name: Collect the WiX tool
+      if: steps.cache.outputs.cache-hit != 'true'
+      run: |
+        New-Item -ItemType Directory -Force wix-out | Out-Null
+        Copy-Item -Recurse wix/build/wix/Release/publish/wix wix-out/wix
+        Copy-Item wix/LICENSE.TXT wix-out/
+        foreach ($name in 'Util', 'UI') {
+            $package = @(Get-ChildItem wix/build/artifacts -Filter "WixToolset.$name.wixext.*.nupkg")
+            if ($package.Count -ne 1) { throw "expected one package of the extension $name, found $($package.Count)" }
+            Copy-Item $package[0].FullName "$name.zip"
+            Expand-Archive "$name.zip" "ext-$name"
+            Copy-Item "ext-$name/wixext7/WixToolset.$name.wixext.dll" wix-out/
+        }
+        & wix-out/wix/wix.exe --version
+        if ($LASTEXITCODE -ne 0) { throw "the WiX tool does not start" }
+
+    - name: Upload the WiX tool
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: wix-self-compiled
+        path: wix-out/
+
+    - name: Upload the package list
+      if: always() && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: wix-packages
+        path: wix-packages/
+
+    - name: Upload the build logs
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: wix-logs
+        path: wix/build/logs/
+
   build:
     strategy:
       fail-fast: false

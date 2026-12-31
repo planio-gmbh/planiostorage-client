@@ -1,0 +1,71 @@
+Build WiX without the question for the OSMF EULA.
+
+This is a self-compiled build of WiX. The OSMF EULA applies only to the binary
+releases of the project (see section 4), so this build does not ask for its
+acceptance. The source code is under the Microsoft Reciprocal License, see
+LICENSE.TXT in the WiX repository.
+
+The patch applies to v7.0.1. It also removes the test for the question.
+
+diff --git a/src/wix/WixToolset.Core/CommandLine/CommandLine.cs b/src/wix/WixToolset.Core/CommandLine/CommandLine.cs
+index 655a97c..8bfa495 100644
+--- a/src/wix/WixToolset.Core/CommandLine/CommandLine.cs
++++ b/src/wix/WixToolset.Core/CommandLine/CommandLine.cs
+@@ -128,11 +128,9 @@ namespace WixToolset.Core.CommandLine
+                 extension.PostParse();
+             }
+ 
+-            if (command != null && this.RequiresEulaAcceptance(command) && !EulaCommand.IsAccepted(this.AcceptedEulaValues))
+-            {
+-                parser.ReportErrorArgument("eula", CoreErrors.AcceptEulaRequired());
+-                command = null;
+-            }
++            // This is a self-compiled build of WiX. The OSMF EULA applies only to
++            // the binary releases of the project (see section 4), so this build
++            // does not ask for its acceptance.
+ 
+             // If we hit an error, do not return a command.
+             if (!String.IsNullOrEmpty(parser.ErrorArgument))
+@@ -271,13 +269,6 @@ namespace WixToolset.Core.CommandLine
+             return false;
+         }
+ 
+-        private bool RequiresEulaAcceptance(ICommandLineCommand command)
+-        {
+-            return !(command is HelpCommand) &&
+-                   !(command is VersionCommand) &&
+-                   !(command is EulaCommand);
+-        }
+-
+         private void ParseSuppressWarning(string parameter, int offset, ICommandLineParser parser)
+         {
+             var paramArg = parameter.Substring(offset);
+diff --git a/src/wix/test/WixToolsetTest.CoreIntegration/EulaFixture.cs b/src/wix/test/WixToolsetTest.CoreIntegration/EulaFixture.cs
+index 6602a6c..5e0ae57 100644
+--- a/src/wix/test/WixToolsetTest.CoreIntegration/EulaFixture.cs
++++ b/src/wix/test/WixToolsetTest.CoreIntegration/EulaFixture.cs
+@@ -14,24 +14,6 @@ namespace WixToolsetTest.CoreIntegration
+         private static readonly string EulaFileFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".wix");
+         private static readonly string EulaFilePath = Path.Combine(EulaFileFolder, "wix" + SomeVerInfo.Major + "-osmf-eula.txt");
+ 
+-        [Fact]
+-        public void RequiresEulaAcceptance()
+-        {
+-            CleanEulaFile();
+-
+-            var folder = TestData.Get(@"TestData");
+-
+-            var result = WixRunner.Execute(
+-            [
+-                "build",
+-                Path.Combine(folder, "SingleFile", "Package.wxs"),
+-            ], out var messages, skipAcceptEula: true);
+-            WixAssert.CompareLineByLine(
+-            [
+-                $"Error 7015 - You must accept the Open Source Maintenance Fee (OSMF) EULA to use WiX Toolset v{SomeVerInfo.Major}. For instructions, see https://wixtoolset.org/osmf/",
+-            ], [.. messages.Select(s => $"{s.Level} {s.Id} - {s}")]);
+-        }
+-
+         [Fact]
+         public void CanAcceptEula()
+         {
