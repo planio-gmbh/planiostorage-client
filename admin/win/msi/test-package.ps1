@@ -171,6 +171,35 @@ Write-Host "  client started after the upgrade: $($running.Count -gt 0) $($runni
 Invoke-Msi '/x' $msi
 Assert-Removed
 
+# The client writes such entries for the user, one for each synced folder.
+Start-Case 'entries in the navigation pane of Explorer'
+$nameSpace = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace'
+$classes = 'HKCU:\Software\Classes\CLSID'
+$ours = '{11111111-2222-3333-4444-555555555555}'
+$other = '{11111111-2222-3333-4444-666666666666}'
+function Add-PaneEntry($id, $application) {
+    New-Item "$nameSpace\$id", "$classes\$id\DefaultIcon" -Force | Out-Null
+    New-ItemProperty "$nameSpace\$id" -Name ApplicationName -Value $application | Out-Null
+}
+Add-PaneEntry $ours 'Planio Storage'
+Add-PaneEntry $other 'ownCloud'
+Invoke-Msi '/i' $msi
+Invoke-Msi '/i' $newer
+Assert (Test-Path "$nameSpace\$ours") 'an update keeps the entry'
+# The client has no account on this machine, so it removes the entry as unused.
+Start-Process "$target\bin\PlanioStorage.exe"
+foreach ($i in 1..30) { if (Test-Path "$nameSpace\$ours") { Start-Sleep 1 } }
+Assert (-not (Test-Path "$nameSpace\$ours")) 'the client removes an entry without a folder'
+Assert (Test-Path "$nameSpace\$other") 'the client keeps the entry of ownCloud'
+Get-Process PlanioStorage -ErrorAction SilentlyContinue | Stop-Process -Force
+Add-PaneEntry $ours 'Planio Storage'
+Invoke-Msi '/x' $newer
+Assert-Removed
+Assert (-not (Test-Path "$nameSpace\$ours")) 'the uninstaller removes the entry'
+Assert (-not (Test-Path "$classes\$ours")) 'the uninstaller removes the class of the entry'
+Assert ((Test-Path "$nameSpace\$other") -and (Test-Path "$classes\$other")) 'the uninstaller keeps the entry of ownCloud'
+Remove-Item -Recurse "$nameSpace\$other", "$classes\$other"
+
 Start-Case '2.6.3 with deleted files'
 Invoke-Setup "$PWD\test\legacy.exe"
 Get-Process PlanioStorage -ErrorAction SilentlyContinue | Stop-Process -Force

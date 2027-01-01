@@ -13,7 +13,9 @@
  */
 
 #include "application.h"
+#include "folderman.h"
 #include "guiutility.h"
+#include "navigationpane_win.h"
 
 #include <QCoreApplication>
 
@@ -21,6 +23,7 @@ namespace OCC {
 
 void Utility::startShellIntegration()
 {
+    startNavigationPaneUpdates(FolderMan::instance());
 }
 
 QString Utility::socketApiSocketPath()
