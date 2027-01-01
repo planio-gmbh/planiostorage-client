@@ -22,7 +22,11 @@ $startMenu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Planio Stor
 $desktop = "$env:PUBLIC\Desktop\Planio Storage.lnk"
 $uninstall64 = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 $uninstall32 = 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
-$expected = @(Get-ChildItem client -Recurse -File).Count
+# only the Explorer extensions for the architecture of this machine, x64, are installed
+$expected = @(Get-ChildItem client -Recurse -File).Count - 2
+$overlayKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers'
+$menuKey = 'HKLM:\Software\Classes\AllFileSystemObjects\shellex\ContextMenuHandlers'
+$classKey = 'HKLM:\Software\Classes\CLSID'
 $script:step = 0
 $script:failed = @()
 
@@ -40,7 +44,7 @@ function Invoke-Msi($mode, $file, $ui = '/qn', $exitCode = 0) {
     $log = "$PWD\out\{0:d2}.log" -f $script:step
     Write-Host "msiexec $mode $(Split-Path -Leaf $file) $ui"
     $p = Start-Process msiexec -Wait -PassThru -ArgumentList $mode, "`"$file`"", $ui, '/norestart', '/L*v', "`"$log`""
-    Assert ($p.ExitCode -eq $exitCode) "msiexec returns $exitCode (got $($p.ExitCode), log $(Split-Path -Leaf $log))"
+    Assert ($p.ExitCode -in $exitCode) "msiexec returns $($exitCode -join ' or ') (got $($p.ExitCode), log $(Split-Path -Leaf $log))"
 }
 
 function Invoke-Setup($file) {
@@ -73,6 +77,17 @@ function Assert-Removed {
     Assert (-not (Test-Path $desktop)) 'no shortcut on the desktop'
 }
 
+# The class ids of our Explorer extensions, as registered.
+function Get-Extension {
+    $keys = @(Get-ChildItem $overlayKey -ErrorAction SilentlyContinue | Where-Object PSChildName -Like '  Planio*')
+    $keys += @(Get-ChildItem $menuKey -ErrorAction SilentlyContinue | Where-Object PSChildName -EQ 'PlanioStorageContextMenu')
+    foreach ($key in $keys) { $key.GetValue('') }
+}
+
+function Get-ExtensionFile {
+    foreach ($id in Get-Extension) { (Get-Item -LiteralPath "$classKey\$id\InprocServer32").GetValue('') }
+}
+
 # Starts a case on a clean machine, whatever the case before left behind.
 function Start-Case($name) {
     Get-Process PlanioStorage -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -102,10 +117,62 @@ foreach ($name in 'ownCloud', 'Nextcloud') {
     Set-Content "$env:ProgramFiles\$name\Uninstall.exe" 'not ours'
 }
 
+foreach ($arch in @{ x64 = 0x8664; arm64 = 0xAA64 }.GetEnumerator()) {
+    foreach ($name in 'OCOverlays.dll', 'OCContextMenu.dll') {
+        $file = if ($arch.Key -eq 'x64') { "client/bin/$name" } else { "client/bin/$($arch.Key)/$name" }
+        $bytes = [IO.File]::ReadAllBytes("$PWD/$file")
+        $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
+        Assert ($machine -eq $arch.Value) "$file is for $($arch.Key)"
+    }
+}
+
 Start-Case 'new installation'
 Invoke-Msi '/i' $msi
 Assert-Installed $msi
 Assert (Test-Path $desktop) 'shortcut on the desktop'
+
+Start-Case 'Explorer extensions'
+# The extensions of ownCloud, with its class ids. 2.6.3 has the same
+# ids and overwrites them, so this case checks them before 2.6.3 is installed.
+$ownCloudExtensions = @{ '  OCOK' = '{0960F092-F328-48A3-B746-276B1E3C3722}'; '  OCSync' = '{0960F094-F328-48A3-B746-276B1E3C3722}' }
+foreach ($name in $ownCloudExtensions.Keys) {
+    $id = $ownCloudExtensions[$name]
+    New-Item "$overlayKey\$name" -Value $id -Force | Out-Null
+    New-Item "$classKey\$id\InprocServer32" -Value 'C:\Program Files\ownCloud\OCOverlays.dll' -Force | Out-Null
+}
+Invoke-Msi '/i' $msi
+$ids = @(Get-Extension)
+Assert ($ids.Count -eq 6) "five sync icons and the menu are registered (found $($ids.Count))"
+Assert (-not ($ids | Where-Object { $_ -in $ownCloudExtensions.Values })) 'they have class ids of their own'
+foreach ($id in $ids) {
+    # Another process loads the extension. It would stay open in this one.
+    pwsh -NoProfile -Command "[Activator]::CreateInstance([type]::GetTypeFromCLSID('$id')) | Out-Null"
+    Assert ($LASTEXITCODE -eq 0) "Windows can load $id"
+}
+# An update while a program uses the extensions, as Explorer does.
+$old = @(Get-ExtensionFile | Sort-Object -Unique)
+Assert ($old.Count -eq 2) "two files are registered (found $($old.Count))"
+$load = ($old | ForEach-Object { "[Runtime.InteropServices.NativeLibrary]::Load('$_') | Out-Null" }) -join '; '
+$user = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', "`"$load; Start-Sleep 600`""
+Start-Sleep 10
+Assert (@($user.Modules | Where-Object FileName -In $old).Count -eq 2) 'a program uses the extensions'
+Invoke-Msi '/i' $newer -exitCode 0, 3010
+$new = @(Get-ExtensionFile | Sort-Object -Unique)
+Assert ($new.Count -eq 2 -and -not ($new | Where-Object { $_ -in $old })) 'the new files are registered'
+Assert (-not ($new | Where-Object { -not (Test-Path $_) })) 'the new files are there'
+Assert (-not $user.HasExited) 'the update does not close the program'
+Assert-Installed $newer
+$user | Stop-Process -Force -ErrorAction SilentlyContinue
+Invoke-Msi '/x' $newer -exitCode 0, 3010
+Assert-Removed
+Assert (@(Get-Extension).Count -eq 0) 'the extensions are not registered any more'
+Assert (-not ($ids | Where-Object { Test-Path "$classKey\$_" })) 'their classes are gone'
+foreach ($name in $ownCloudExtensions.Keys) {
+    $id = $ownCloudExtensions[$name]
+    Assert ((Get-Item "$overlayKey\$name").GetValue('') -eq $id) "the sync icon$name of ownCloud is untouched"
+    Assert (Test-Path "$classKey\$id\InprocServer32") "the class of$name is untouched"
+    Remove-Item -Recurse "$overlayKey\$name", "$classKey\$id"
+}
 
 Start-Case 'second build of the same version'
 Invoke-Msi '/i' $msi

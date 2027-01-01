@@ -17,6 +17,8 @@
 #include "guiutility.h"
 #include "navigationpane_win.h"
 
+#include "ShellExtensionBranding.h"
+
 #include <QCoreApplication>
 
 namespace OCC {
@@ -28,7 +30,7 @@ void Utility::startShellIntegration()
 
 QString Utility::socketApiSocketPath()
 {
-    return QStringLiteral(R"(\\.\pipe\ownCloud-%1)").arg(qEnvironmentVariable("USERNAME"));
+    return QStringLiteral(R"(\\.\pipe\%1-%2)").arg(QString::fromWCharArray(SHELL_EXTENSION_PIPE_PREFIX), qEnvironmentVariable("USERNAME"));
 }
 
 } // namespace OCC

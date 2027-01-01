@@ -163,7 +163,7 @@ elseif( WIN32 )
             folderwatcher_win.cpp
             # shared with the uninstaller
             ${CMAKE_SOURCE_DIR}/shell_integration/windows/OCUtil/NavigationPane.cpp)
-    target_include_directories(owncloudGui PRIVATE ${CMAKE_SOURCE_DIR}/shell_integration/windows/OCUtil)
+    target_include_directories(owncloudGui PRIVATE ${CMAKE_SOURCE_DIR}/shell_integration/windows/OCUtil ${WINDOWS_SHELL_EXTENSION_BRANDING_DIR})
 elseif(UNIX AND NOT APPLE)
     ## handle DBUS for Fdo notifications
     if (TARGET Qt::DBus)

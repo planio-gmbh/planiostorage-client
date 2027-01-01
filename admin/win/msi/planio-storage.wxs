@@ -5,11 +5,12 @@
   It installs, replaces and removes itself, and it replaces an installation
   made by the NSIS installer of 2.x.
 
-  It does not register the Explorer extensions (OCOverlays.dll,
-  OCContextMenu.dll). Their class ids are those of ownCloud, so removing our
-  package would also unregister the extensions of an ownCloud client.
+  It registers the Explorer extensions (OCOverlays.dll for the sync icons,
+  OCContextMenu.dll for the menu) with class ids of their own, see
+  branding/win/shell_extensions. Those of an ownCloud client stay as they are.
 
-  Variables: Version (a.b.c), ClientDir (the files to install), BrandingDir.
+  Variables: Version (a.b.c), ClientDir (the files to install), BrandingDir,
+  BuildId (different for each build, part of a folder name).
   Extensions: WixToolset.Util.wixext, WixToolset.UI.wixext.
 
   Properties for administrators:
@@ -40,12 +41,21 @@
     <Property Id="ARPNOMODIFY" Value="1" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="Planio Storage" />
+      <Directory Id="INSTALLFOLDER" Name="Planio Storage">
+        <!-- Explorer keeps the extensions open. Each build has a folder of its
+             own, so an update never has to overwrite them. -->
+        <Directory Id="SHELLEXTROOT" Name="explorer">
+          <Directory Id="SHELLEXTFOLDER" Name="$(BuildId)" />
+        </Directory>
+      </Directory>
     </StandardDirectory>
 
     <Feature Id="Client" Title="Planio Storage" Level="1">
       <Files Directory="INSTALLFOLDER" Include="$(ClientDir)\**">
         <Exclude Files="$(ClientDir)\bin\PlanioStorage.exe" />
+        <Exclude Files="$(ClientDir)\bin\OCOverlays.dll" />
+        <Exclude Files="$(ClientDir)\bin\OCContextMenu.dll" />
+        <Exclude Files="$(ClientDir)\bin\arm64\**" />
       </Files>
 
       <Component Directory="INSTALLFOLDER" Subdirectory="bin">
@@ -63,9 +73,109 @@
         <RemoveFolder Id="RemoveLegacyDir" Property="LegacyLeftover" On="install" />
       </Component>
 
+      <!-- x64 and ARM64 share one part of the registry, so only the extensions
+           which Explorer can load are installed. -->
+      <Component Id="OCOverlays_x64" Directory="SHELLEXTFOLDER" Subdirectory="x64" Condition="NOT NATIVEARCHITECTURE ~= &quot;ARM64&quot;">
+        <File Id="OCOverlaysDll_x64" Source="$(ClientDir)\bin\OCOverlays.dll" KeyPath="yes" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{3EAD1612-8080-48FC-832C-114DD1A098A3}">
+          <RegistryValue Type="string" Value="Planio Storage overlay handler" />
+          <RegistryValue Key="InprocServer32" Type="string" Value="[#OCOverlaysDll_x64]" />
+          <RegistryValue Key="InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\  PlanioError" Type="string" Value="{3EAD1612-8080-48FC-832C-114DD1A098A3}" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{3A8F384C-92E2-4906-962B-6784BF4229AA}">
+          <RegistryValue Type="string" Value="Planio Storage overlay handler" />
+          <RegistryValue Key="InprocServer32" Type="string" Value="[#OCOverlaysDll_x64]" />
+          <RegistryValue Key="InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\  PlanioOK" Type="string" Value="{3A8F384C-92E2-4906-962B-6784BF4229AA}" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{3F26185E-5374-467D-938F-8836474EC842}">
+          <RegistryValue Type="string" Value="Planio Storage overlay handler" />
+          <RegistryValue Key="InprocServer32" Type="string" Value="[#OCOverlaysDll_x64]" />
+          <RegistryValue Key="InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\  PlanioOKShared" Type="string" Value="{3F26185E-5374-467D-938F-8836474EC842}" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{629F439E-21E2-4714-936B-7325AB763A89}">
+          <RegistryValue Type="string" Value="Planio Storage overlay handler" />
+          <RegistryValue Key="InprocServer32" Type="string" Value="[#OCOverlaysDll_x64]" />
+          <RegistryValue Key="InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\  PlanioSync" Type="string" Value="{629F439E-21E2-4714-936B-7325AB763A89}" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{2C7548D4-38DD-4DFC-AFE7-CB4B5A945796}">
+          <RegistryValue Type="string" Value="Planio Storage overlay handler" />
+          <RegistryValue Key="InprocServer32" Type="string" Value="[#OCOverlaysDll_x64]" />
+          <RegistryValue Key="InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\  PlanioWarning" Type="string" Value="{2C7548D4-38DD-4DFC-AFE7-CB4B5A945796}" />
+      </Component>
+      <Component Id="OCContextMenu_x64" Directory="SHELLEXTFOLDER" Subdirectory="x64" Condition="NOT NATIVEARCHITECTURE ~= &quot;ARM64&quot;">
+        <File Id="OCContextMenuDll_x64" Source="$(ClientDir)\bin\OCContextMenu.dll" KeyPath="yes" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{B35D6DB4-E88D-46DF-8043-90B624B1729F}">
+          <RegistryValue Type="string" Value="Planio Storage context menu" />
+          <RegistryValue Key="InprocServer32" Type="string" Value="[#OCContextMenuDll_x64]" />
+          <RegistryValue Key="InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Classes\AllFileSystemObjects\shellex\ContextMenuHandlers\PlanioStorageContextMenu" Type="string" Value="{B35D6DB4-E88D-46DF-8043-90B624B1729F}" />
+      </Component>
+      <Component Id="OCOverlays_arm64" Directory="SHELLEXTFOLDER" Subdirectory="arm64" Condition="NATIVEARCHITECTURE ~= &quot;ARM64&quot;">
+        <File Id="OCOverlaysDll_arm64" Source="$(ClientDir)\bin\arm64\OCOverlays.dll" KeyPath="yes" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{3EAD1612-8080-48FC-832C-114DD1A098A3}">
+          <RegistryValue Type="string" Value="Planio Storage overlay handler" />
+          <RegistryValue Key="InprocServer32" Type="string" Value="[#OCOverlaysDll_arm64]" />
+          <RegistryValue Key="InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\  PlanioError" Type="string" Value="{3EAD1612-8080-48FC-832C-114DD1A098A3}" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{3A8F384C-92E2-4906-962B-6784BF4229AA}">
+          <RegistryValue Type="string" Value="Planio Storage overlay handler" />
+          <RegistryValue Key="InprocServer32" Type="string" Value="[#OCOverlaysDll_arm64]" />
+          <RegistryValue Key="InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\  PlanioOK" Type="string" Value="{3A8F384C-92E2-4906-962B-6784BF4229AA}" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{3F26185E-5374-467D-938F-8836474EC842}">
+          <RegistryValue Type="string" Value="Planio Storage overlay handler" />
+          <RegistryValue Key="InprocServer32" Type="string" Value="[#OCOverlaysDll_arm64]" />
+          <RegistryValue Key="InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\  PlanioOKShared" Type="string" Value="{3F26185E-5374-467D-938F-8836474EC842}" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{629F439E-21E2-4714-936B-7325AB763A89}">
+          <RegistryValue Type="string" Value="Planio Storage overlay handler" />
+          <RegistryValue Key="InprocServer32" Type="string" Value="[#OCOverlaysDll_arm64]" />
+          <RegistryValue Key="InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\  PlanioSync" Type="string" Value="{629F439E-21E2-4714-936B-7325AB763A89}" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{2C7548D4-38DD-4DFC-AFE7-CB4B5A945796}">
+          <RegistryValue Type="string" Value="Planio Storage overlay handler" />
+          <RegistryValue Key="InprocServer32" Type="string" Value="[#OCOverlaysDll_arm64]" />
+          <RegistryValue Key="InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\  PlanioWarning" Type="string" Value="{2C7548D4-38DD-4DFC-AFE7-CB4B5A945796}" />
+      </Component>
+      <Component Id="OCContextMenu_arm64" Directory="SHELLEXTFOLDER" Subdirectory="arm64" Condition="NATIVEARCHITECTURE ~= &quot;ARM64&quot;">
+        <File Id="OCContextMenuDll_arm64" Source="$(ClientDir)\bin\arm64\OCContextMenu.dll" KeyPath="yes" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{B35D6DB4-E88D-46DF-8043-90B624B1729F}">
+          <RegistryValue Type="string" Value="Planio Storage context menu" />
+          <RegistryValue Key="InprocServer32" Type="string" Value="[#OCContextMenuDll_arm64]" />
+          <RegistryValue Key="InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Classes\AllFileSystemObjects\shellex\ContextMenuHandlers\PlanioStorageContextMenu" Type="string" Value="{B35D6DB4-E88D-46DF-8043-90B624B1729F}" />
+      </Component>
+
       <ComponentRef Id="DesktopShortcut" />
       <ComponentRef Id="LegacyRegistry" />
     </Feature>
+
+    <!-- The architecture of Windows itself. Windows for ARM tells x64 programs
+         that they run on x64, the registry does not. -->
+    <Property Id="NATIVEARCHITECTURE" Secure="yes">
+      <RegistrySearch Id="NativeArchitecture" Root="HKLM" Type="raw"
+                      Key="SYSTEM\CurrentControlSet\Control\Session Manager\Environment" Name="PROCESSOR_ARCHITECTURE" />
+    </Property>
+
+    <!-- Explorer uses the extensions of the earlier version until the user signs
+         in again. Windows must neither close Explorer nor restart the computer
+         for that. It deletes the old files at the next restart. -->
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
 
     <!--
       Shortcut on the desktop. A new installation creates it. An upgrade

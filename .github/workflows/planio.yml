@@ -384,7 +384,9 @@ jobs:
         7z x -y "-o$dir" $archive[0].FullName | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "could not unpack $($archive[0].Name)" }
         # files which are part of the client itself, not of a library
-        $own = @(Get-ChildItem $dir -Recurse -File -Include 'PlanioStorage*.exe', 'PlanioStorage*.dll')
+        $own = @(Get-ChildItem $dir -Recurse -File -Include 'PlanioStorage*.exe', 'PlanioStorage*.dll', 'OCOverlays.dll', 'OCContextMenu.dll')
+        # two builds of each Explorer extension, x64 and ARM64
+        if (@($own | Where-Object Name -Like 'OC*.dll').Count -ne 4) { throw "Explorer extensions are missing in $($archive[0].Name)" }
         if ($own.Name -notcontains 'PlanioStorage.exe') { throw "PlanioStorage.exe is missing in $($archive[0].Name)" }
         foreach ($file in $own) {
             $info = & $env:WINDOWS_SIGNTOOL verify /pa /v $file.FullName 2>&1 | Out-String
@@ -454,12 +456,14 @@ jobs:
       run: |
         New-Item -ItemType Directory -Force out, test | Out-Null
         function Build-Msi($version, $file) {
+            $script:build++
             & wix-out/wix/wix.exe build admin/win/msi/planio-storage.wxs -arch x64 -culture en-US `
                 -ext "$env:GITHUB_WORKSPACE\wix-out\WixToolset.Util.wixext.dll" `
                 -ext "$env:GITHUB_WORKSPACE\wix-out\WixToolset.UI.wixext.dll" `
                 -d "Version=$version" `
                 -d "ClientDir=$env:GITHUB_WORKSPACE\client" `
                 -d "BrandingDir=$env:GITHUB_WORKSPACE\branding\win" `
+                -d "BuildId=$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-$script:build" `
                 -o $file
             if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
         }

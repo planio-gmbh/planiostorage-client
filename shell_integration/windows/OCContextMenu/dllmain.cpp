@@ -16,11 +16,12 @@
 #include <Guiddef.h>
 #include "OCContextMenuRegHandler.h"
 #include "OCContextMenuFactory.h"
+#include "ShellExtensionBranding.h"
 
 #include <algorithm>
 
-// {841A0AAD-AA11-4B50-84D9-7F8E727D77D7}
-static const GUID CLSID_FileContextMenuExt = { 0x841a0aad, 0xaa11, 0x4b50, { 0x84, 0xd9, 0x7f, 0x8e, 0x72, 0x7d, 0x77, 0xd7 } };
+struct __declspec(uuid(CONTEXT_MENU_GUID)) FileContextMenuExt;
+static const GUID CLSID_FileContextMenuExt = __uuidof(FileContextMenuExt);
 
 HINSTANCE g_hInst = nullptr;
 long        g_cDllRef = 0;
@@ -80,7 +81,7 @@ STDAPI DllRegisterServer(void)
 	if (SUCCEEDED(hr))	{
 		// Register the context menu handler. The context menu handler is 
 		// associated with the .cpp file class.
-		hr = OCContextMenuRegHandler::RegisterShellExtContextMenuHandler(L"AllFileSystemObjects", CLSID_FileContextMenuExt, L"OCContextMenuHandler");
+		hr = OCContextMenuRegHandler::RegisterShellExtContextMenuHandler(L"AllFileSystemObjects", CLSID_FileContextMenuExt, CONTEXT_MENU_NAME);
 	}
 
 	return hr;
@@ -100,7 +101,7 @@ STDAPI DllUnregisterServer(void)
 	hr = OCContextMenuRegHandler::UnregisterInprocServer(CLSID_FileContextMenuExt);
 	if (SUCCEEDED(hr))	{
 		// Unregister the context menu handler.
-		hr = OCContextMenuRegHandler::UnregisterShellExtContextMenuHandler(L"AllFileSystemObjects", L"OCContextMenuHandler");
+		hr = OCContextMenuRegHandler::UnregisterShellExtContextMenuHandler(L"AllFileSystemObjects", CONTEXT_MENU_NAME);
 	}
 
 	return hr;

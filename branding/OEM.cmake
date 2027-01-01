@@ -13,6 +13,9 @@ set( THEME_CLASS            "PlanioTheme" )
 set( APPLICATION_REV_DOMAIN "com.planio.storageclient" )
 set( SOCKETAPI_TEAM_IDENTIFIER_PREFIX "7YBEE7ZG7K." )
 set( WIN_SETUP_BITMAP_PATH  "${OEM_THEME_DIR}/win" )
+set( WINDOWS_SHELL_EXTENSION_BRANDING_DIR "${OEM_THEME_DIR}/win/shell_extensions" )
+# Explorer on Windows for ARM loads only extensions for ARM64, also if the client is x64
+set( WITH_WINDOWS_SHELL_EXTENSIONS_ARM64 ON )
 
 set( MAC_INSTALLER_BACKGROUND_FILE "${OEM_THEME_DIR}/osx/installer-background.png" CACHE STRING "The MacOSX installer background image")
 

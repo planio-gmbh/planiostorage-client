@@ -131,10 +131,12 @@ IFACEMETHODIMP OCOverlay::IsMemberOf(PCWSTR pwszPath, DWORD dwAttrib)
     }
 
     bool watched = false;
+    bool isRoot = false;
     size_t pathLength = wcslen(pwszPath);
     for (auto it = watchedDirectories->begin(); it != watchedDirectories->end(); ++it) {
         if (StringUtil::isDescendantOf(pwszPath, pathLength, *it)) {
             watched = true;
+            isRoot = isRoot || *it == pwszPath;
         }
     }
 
@@ -144,6 +146,11 @@ IFACEMETHODIMP OCOverlay::IsMemberOf(PCWSTR pwszPath, DWORD dwAttrib)
 
     int state = 0;
     if (!checker->IsMonitoredPath(pwszPath, &state)) {
+        return MAKE_HRESULT(S_FALSE, 0, 0);
+    }
+    // In the navigation pane the synced folder has the icon of the client. Do
+    // not cover it as long as there is nothing to report.
+    if (isRoot && (state == State_OK || state == State_OKShared)) {
         return MAKE_HRESULT(S_FALSE, 0, 0);
     }
     return MAKE_HRESULT(state == _state ? S_OK : S_FALSE, 0, 0);
