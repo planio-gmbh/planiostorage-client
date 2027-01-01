@@ -14,6 +14,7 @@
 
 #include "CommunicationSocket.h"
 #include "Log.h"
+#include "ShellExtensionBranding.h"
 #include "StringUtil.h"
 #include "UtilConstants.h"
 
@@ -46,7 +47,7 @@ std::wstring getUserName() {
 std::wstring CommunicationSocket::DefaultPipePath()
 {
     auto pipename = std::wstring(L"\\\\.\\pipe\\");
-    pipename += L"ownCloud-";
+    pipename += SHELL_EXTENSION_PIPE_PREFIX L"-";
     pipename += getUserName();
     return pipename;
 }
