@@ -9,6 +9,8 @@ add_library(OCOverlays MODULE
 
 target_link_libraries(OCOverlays
     OCUtil)
+# not for the whole target: the resource compiler cannot read it
+set_source_files_properties(DllMain.cpp PROPERTIES COMPILE_DEFINITIONS "APPLICATION_NAME=L\"${APPLICATION_NAME}\"")
 
 add_windows_version_info(OCOverlays)
 

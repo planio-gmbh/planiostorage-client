@@ -12,6 +12,7 @@
  * details.
  */
 
+#include "NavigationPane.h"
 #include "OCOverlayRegistrationHandler.h"
 #include "OCOverlayFactory.h"
 #include "OverlayConstants.h"
@@ -181,4 +182,18 @@ STDAPI DllUnregisterServer(void)
     hResult = UnregisterCLSID(OVERLAY_GUID_WARNING, OVERLAY_NAME_WARNING);
 
     return hResult;
+}
+
+// A custom action of the Windows Installer package: it runs as the user who
+// uninstalls the client. The argument is the handle of the installation.
+extern "C" UINT __stdcall RemoveNavigationPaneEntries(unsigned long)
+{
+    const auto entries = NavigationPane::findEntries(APPLICATION_NAME);
+    for (const auto &clsid : entries) {
+        NavigationPane::removeEntry(clsid);
+    }
+    if (!entries.empty()) {
+        NavigationPane::notifyExplorer();
+    }
+    return ERROR_SUCCESS;
 }

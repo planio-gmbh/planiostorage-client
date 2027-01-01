@@ -197,6 +197,13 @@
     <CustomAction Id="CheckLegacyVersion" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="no" Return="check" />
 
+    <!-- The entries in the navigation pane of Explorer belong to the user, and
+         the client makes them. This removes those of the user who uninstalls.
+         The entries of other users stay. -->
+    <Binary Id="OCOverlays" SourceFile="$(ClientDir)\bin\OCOverlays.dll" />
+    <CustomAction Id="RemoveNavigationPaneEntries" BinaryRef="OCOverlays" DllEntry="RemoveNavigationPaneEntries"
+                  Execute="immediate" Return="ignore" />
+
     <!-- Explorer starts the client, so it runs as the user at the screen and
          without administrator rights. -->
     <Property Id="WixUnelevatedShellExecTarget" Value="[#PlanioStorageExe]" />
@@ -208,6 +215,7 @@
       <Custom Action="StopAllClients" After="InstallInitialize" />
       <Custom Action="RemoveLegacyVersion" After="StopAllClients" Condition="LegacyDir AND LEGACYEXE" />
       <Custom Action="CheckLegacyVersion" After="RemoveLegacyVersion" Condition="LegacyDir AND LEGACYEXE" />
+      <Custom Action="RemoveNavigationPaneEntries" Before="RemoveFiles" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <!-- The updater of the 2.x client runs this package with a progress bar
            only (UILevel 3) and then starts the client at its old path, where
            it no longer is. -->

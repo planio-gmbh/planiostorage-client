@@ -1,5 +1,6 @@
 add_library(OCUtil STATIC
     CommunicationSocket.cpp
+    NavigationPane.cpp
     RemotePathChecker.cpp
     StringUtil.cpp
  )
